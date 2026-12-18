@@ -5,6 +5,8 @@ import {
   coolingRemainingMs,
   dailyQuestion,
   daysUntil,
+  formatDateLabel,
+  formatDateTimeLabel,
   formatMonthLabel,
   formatRemaining,
   groupMemoriesByMonth,
@@ -122,6 +124,8 @@ describe('couple optimized features', () => {
     expect(groups.map(group => group.month)).toEqual(['2026-12', '2026-11'])
     expect(groups[0].items.map(item => item.id)).toEqual(['new', 'same'])
     expect(formatMonthLabel('2026-12')).toBe('2026 年 12 月')
+    expect(formatDateLabel('2026-12-18')).toBe('2026/12/18（週五）')
+    expect(formatDateTimeLabel('2026-12-18T15:30:00')).toBe('2026/12/18（週五） 15:30')
   })
 
   it('counts together-list progress by category', () => {

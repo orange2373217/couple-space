@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import {
   COUPLE_STORAGE_KEY, COUNTDOWN_TYPE_LABEL, MOODS, WISH_CATEGORY_LABEL,
-  coolingRemainingMs, countdownInfo, dailyQuestion, formatMonthLabel, formatRemaining,
+  coolingRemainingMs, countdownInfo, dailyQuestion, formatDateLabel, formatDateTimeLabel, formatMonthLabel, formatRemaining,
   groupMemoriesByMonth, moodMeta, parseCoupleState, relativeTimeLabel, sortedCountdowns,
   todayKey, wishCategoryProgress, wishProgress,
   type CoolingNote, type Countdown, type CountdownType, type DailyAnswer, type MemoryItem,
@@ -684,9 +684,10 @@ export default function App() {
 
   const header = (
     <header className="hero">{avatarMenu}
-      <div className="hero-icon"><Heart fill="currentColor" /></div>
-      <p className="eyebrow">只屬於兩個人的小地方</p>
-      <h1>情侶空間</h1>
+      <div className="hero-brand">
+        <div className="hero-icon"><Heart fill="currentColor" /></div>
+        <h1>情侶空間</h1>
+      </div>
       <p className="sub">{coupleId && next
         ? `下一個期待：${next.title} · ${countdownInfo(next, today).label}`
         : '把下一次見面，變成每天都看得到的期待。'}</p>
@@ -715,32 +716,40 @@ export default function App() {
   }
 
   if (!user) {
-    return <div className="page">{header}
-      <main className="card auth-card">
-        <h2><Users size={20} /> {authMode === 'login' ? '登入情侶空間' : '建立你的帳號'}</h2>
-        <p className="hint">兩個人各註冊一個帳號，再用配對碼連到同一個空間。</p>
-        {alerts}
-        {installCard}
-        <form className="stack" onSubmit={handleAuth}>
-          {authMode === 'signup' && <label>你的名字
-            <input value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="對方會看到這個名字" maxLength={40} />
-          </label>}
-          <label>信箱
-            <input type="email" required value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" />
-          </label>
-          <label>密碼
-            <input type="password" required minLength={6} value={password} onChange={event => setPassword(event.target.value)} autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} />
-          </label>
-          <button className="primary wide" disabled={busy}>{busy ? '處理中…' : authMode === 'login' ? '登入' : '註冊'}</button>
-        </form>
-        <div className="auth-links">
-          <button className="text-button" onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')}>
-            {authMode === 'login' ? '還沒有帳號？註冊' : '已經有帳號？登入'}
-          </button>
-          {authMode === 'login' && <button className="text-button" onClick={handleResetPassword} disabled={busy}>忘記密碼</button>}
-        </div>
+    return <div className="auth-page">
+      <main className="auth-shell">
+        <section className="auth-visual" aria-label="情侶空間">
+          <div className="auth-brand"><Heart fill="currentColor" /></div>
+          <p className="eyebrow">只屬於兩個人的小地方</p>
+          <h1>情侶空間</h1>
+          <p className="auth-tagline">把下一次見面，變成每天都看得到的期待。</p>
+          <div className="auth-hearts" aria-hidden="true"><span>♥</span><span>♥</span><span>♥</span></div>
+        </section>
+        <section className="auth-panel">
+          <h2>{authMode === 'login' ? '歡迎回來' : '建立你的帳號'}</h2>
+          <p className="auth-hint">兩個人各註冊一個帳號，再用配對碼連到同一個空間。</p>
+          {alerts}
+          {installCard}
+          <form className="stack auth-form" onSubmit={handleAuth}>
+            {authMode === 'signup' && <label>你的名字
+              <input value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="對方會看到這個名字" maxLength={40} />
+            </label>}
+            <label>信箱
+              <input type="email" required value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" placeholder="you@example.com" />
+            </label>
+            <label>密碼
+              <input type="password" required minLength={6} value={password} onChange={event => setPassword(event.target.value)} autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} placeholder="至少 6 個字元" />
+            </label>
+            <button className="primary wide auth-submit" disabled={busy}>{busy ? '處理中…' : authMode === 'login' ? '登入' : '註冊'}</button>
+          </form>
+          <div className="auth-links">
+            <button className="text-button" onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')}>
+              {authMode === 'login' ? '還沒有帳號？註冊' : '已經有帳號？登入'}
+            </button>
+            {authMode === 'login' && <button className="text-button" onClick={handleResetPassword} disabled={busy}>忘記密碼</button>}
+          </div>
+        </section>
       </main>
-      <footer><Plane size={14} /> 冷靜室只存在自己的裝置，不會上傳雲端。</footer>
     </div>
   }
 
@@ -780,7 +789,7 @@ export default function App() {
         <div className="divider"><span>或</span></div>
         <section className="pair-option">
           <h3>對方已經給我配對碼</h3>
-          <form className="row wrap" onSubmit={joinCouple}>
+          <form className="row wrap join-form" onSubmit={joinCouple}>
             <input value={joinCode}
               onChange={event => setJoinCode(formatPairingCode(event.target.value).slice(0, 11))}
               placeholder="例如 AB3DE-FGHIJ" autoCapitalize="characters" autoComplete="off" />
@@ -811,7 +820,7 @@ export default function App() {
       <h2><Link2 size={20} /> 把配對碼傳給對方</h2>
       {inviteCode ? <>
         <div className="invite-code">{formatPairingCode(inviteCode)}</div>
-        <p className="hint">{inviteExpiresAt ? `有效到 ${new Date(inviteExpiresAt).toLocaleString('zh-TW')}。` : ''}對方註冊登入後輸入這組碼，就會連到這個空間。</p>
+        <p className="hint">{inviteExpiresAt ? `有效到 ${formatDateTimeLabel(inviteExpiresAt)}。` : ''}對方註冊登入後輸入這組碼，就會連到這個空間。</p>
         <div className="row wrap">
           <button className="primary" onClick={copyInvite}><Copy size={16} /> 複製配對碼</button>
           <button className="secondary" onClick={createInvite} disabled={busy}>換一組新碼</button>
@@ -912,14 +921,14 @@ export default function App() {
             {latestMemory?.imageUrl && <img src={latestMemory.imageUrl} alt="" />}
             <span className="dashboard-label">最新回憶</span>
             <strong>{latestMemory?.title ?? '放第一張照片'}</strong>
-            <small>{latestMemory ? `${latestMemory.memoryDate} · 共 ${memories.length} 張` : '建立屬於你們的照片牆'}</small>
+            <small>{latestMemory ? `${formatDateLabel(latestMemory.memoryDate)} · 共 ${memories.length} 張` : '建立屬於你們的照片牆'}</small>
           </button>
         </div>
       </>}
 
       {tab === 'countdown' && <>
         <h2><Users size={20} /> 一起倒數</h2>
-        <form className="row wrap" onSubmit={event => {
+        <form className="row wrap countdown-form" onSubmit={event => {
           event.preventDefault()
           if (!title.trim() || !date || !supabase) return
           void run(async () => {
@@ -944,7 +953,7 @@ export default function App() {
           const info = countdownInfo(item, today)
           return <div key={item.id} className={`item ${info.days < 0 ? 'past' : ''}`}>
             <span className="emoji">{TYPE_ICON[item.type]}</span>
-            <div className="grow"><b>{item.title}</b><small>{item.date} · {COUNTDOWN_TYPE_LABEL[item.type]}</small></div>
+            <div className="grow"><b>{item.title}</b><small>{formatDateLabel(item.date)} · {COUNTDOWN_TYPE_LABEL[item.type]}</small></div>
             <strong className="days">{info.label}</strong>
             <button className="ghost" aria-label="刪除" disabled={busy} onClick={() => void run(async () => {
               const { error: deleteError } = await supabase!.from('countdowns').delete().eq('id', item.id)
@@ -1047,8 +1056,8 @@ export default function App() {
               <span className={item.done ? 'strike' : ''}>{item.text}</span>
               <small>
                 {WISH_CATEGORY_LABEL[item.category ?? 'daily']}
-                {item.targetDate ? ` · 目標 ${item.targetDate}` : ''}
-                {item.done && item.completedAt ? ` · ${new Date(item.completedAt).toLocaleDateString('zh-TW')} 完成` : ''}
+                {item.targetDate ? ` · 目標 ${formatDateLabel(item.targetDate)}` : ''}
+                {item.done && item.completedAt ? ` · ${formatDateLabel(item.completedAt)} 完成` : ''}
               </small>
             </div>
             <button className="ghost icon-button" aria-label="刪除" disabled={busy} onClick={() => void run(async () => {
@@ -1104,7 +1113,7 @@ export default function App() {
             <div className="memory-copy">
               <div>
                 <b>{memory.title}</b>
-                <small>{memory.memoryDate} · {memory.createdBy === user.id
+                <small>{formatDateLabel(memory.memoryDate)} · {memory.createdBy === user.id
                   ? myProfile?.display_name ?? '我'
                   : partnerProfile?.display_name ?? '對方'}上傳</small>
                 {memory.note && <p>{memory.note}</p>}

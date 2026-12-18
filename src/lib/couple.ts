@@ -263,6 +263,28 @@ export function groupMemoriesByMonth(memories: MemoryItem[]) {
   return [...groups.entries()].map(([month, items]) => ({ month, items }))
 }
 
+const WEEKDAY_LABEL = ['週日', '週一', '週二', '週三', '週四', '週五', '週六']
+
+/** 全站統一日期格式：2026/12/18（週五）；可傳 YYYY-MM-DD 或 ISO 時間。 */
+export function formatDateLabel(value: string | null | undefined): string {
+  if (!value) return ''
+  const datePart = value.slice(0, 10)
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart)
+  if (!match) return value
+  const [, year, month, day] = match
+  const weekday = WEEKDAY_LABEL[new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDay()]
+  return `${year}/${month}/${day}（${weekday}）`
+}
+
+/** 全站統一日期時間格式：2026/12/18（週五）15:30。 */
+export function formatDateTimeLabel(value: string | null | undefined): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return formatDateLabel(value)
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  return `${formatDateLabel(todayKey(date))} ${time}`
+}
+
 export function formatMonthLabel(month: string): string {
   const [year, monthNumber] = month.split('-').map(Number)
   return `${year} 年 ${monthNumber} 月`
@@ -278,5 +300,5 @@ export function relativeTimeLabel(iso: string | null | undefined, now = Date.now
   if (hours < 24) return `${hours} 小時前`
   const days = Math.floor(hours / 24)
   if (days < 30) return `${days} 天前`
-  return new Date(iso).toLocaleDateString('zh-TW')
+  return formatDateLabel(todayKey(new Date(iso)))
 }
