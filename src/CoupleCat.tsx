@@ -50,6 +50,8 @@ export default function CoupleCat({ storageScope, missYouSignal = 0, dailyAnswer
   const [burst, setBurst] = useState(0)
   const [burstIcon, setBurstIcon] = useState('♥')
   const [excited, setExcited] = useState(false)
+  // 按「想你」時貓跳出畫面蹭蹭的覆蓋層；id 用來讓連按也能重播動畫。
+  const [cuddle, setCuddle] = useState<{ id: number; text: string } | null>(null)
   const today = todayKey()
   const canClaim = canClaimDailySnacks(cat, today)
   const fishRewarded = hasDailyFishReward(cat, today)
@@ -71,16 +73,26 @@ export default function CoupleCat({ storageScope, missYouSignal = 0, dailyAnswer
     return () => window.clearTimeout(timer)
   }, [excited, burst])
 
-  // 按「想你」成功後，貓跑來蹭蹭。
+  // 按「想你」成功後，貓跳出畫面蹭蹭（想你按鈕在貓卡上方，
+  // 只在卡片裡反應容易錯過，所以用全畫面覆蓋層）。
   useEffect(() => {
     if (missYouSignal <= seenMissYouSignal.current) return
     seenMissYouSignal.current = missYouSignal
+    const text = MISS_YOU_MESSAGES[(missYouSignal - 1) % MISS_YOU_MESSAGES.length]
     setCat(current => reactToMissYou(current, todayKey()))
-    setMessage(MISS_YOU_MESSAGES[(missYouSignal - 1) % MISS_YOU_MESSAGES.length])
+    setMessage(text)
     setBurstIcon('♥')
     setBurst(value => value + 1)
     setExcited(true)
+    setCuddle({ id: missYouSignal, text })
   }, [missYouSignal])
+
+  // 覆蓋層動畫播完就移除；連按時計時重新起算。
+  useEffect(() => {
+    if (!cuddle) return
+    const timer = window.setTimeout(() => setCuddle(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [cuddle])
 
   // 每日一問答完得小魚乾，同一天只發一次（回到首頁或下次打開時入帳）。
   useEffect(() => {
@@ -100,7 +112,19 @@ export default function CoupleCat({ storageScope, missYouSignal = 0, dailyAnswer
     setBurst(value => value + 1)
   }
 
-  return <section className="couple-cat-panel" aria-label="情侶貓">
+  return <>
+    {cuddle && <div key={cuddle.id} className="couple-cat-cuddle-overlay" aria-hidden="true">
+      <div className="couple-cat-cuddle">
+        <p className="couple-cat-cuddle-bubble">{cuddle.text}</p>
+        <span className="couple-cat-cuddle-cat">🐈</span>
+        <span className="couple-cat-cuddle-heart h1">♥</span>
+        <span className="couple-cat-cuddle-heart h2">♥</span>
+        <span className="couple-cat-cuddle-heart h3">♥</span>
+        <span className="couple-cat-cuddle-heart h4">♥</span>
+        <span className="couple-cat-cuddle-heart h5">♥</span>
+      </div>
+    </div>}
+    <section className="couple-cat-panel" aria-label="情侶貓">
     <div className={`couple-cat-visual${excited ? ' excited' : ''}`} aria-hidden="true">
       <span className="couple-cat-face">🐈</span>
       <span className="couple-cat-heart small">♥</span>
@@ -149,10 +173,11 @@ export default function CoupleCat({ storageScope, missYouSignal = 0, dailyAnswer
         </button>
       </div>
       <small>
-        按「想你」我會跑來蹭蹭；每日一問答完得小魚乾
+        按「想你」我會跳出來蹭蹭；每日一問答完得小魚乾
         {fishRewarded ? '（今天已領）' : ''}。
         已餵食 {cat.feedCount} 次 · 已摸摸 {cat.petCount} 次 · 想念反應 {cat.missYouCount} 次
       </small>
     </div>
-  </section>
+    </section>
+  </>
 }
