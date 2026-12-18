@@ -27,6 +27,14 @@ type AuthMode = 'login' | 'signup'
 type SyncStatus = 'loading' | 'online' | 'offline'
 
 const uid = () => crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)
+
+// 同步查詢加上逾時，避免網路卡住時「同步中」永遠不消失。
+function withTimeout<T>(promise: PromiseLike<T>, ms: number, message: string): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error(message)), ms)),
+  ])
+}
 const TYPE_ICON: Record<CountdownType, string> = { meet: '💕', anniversary: '🎂', trip: '✈️' }
 
 function parseCoolingNotes(raw: string | null): CoolingNote[] {
@@ -133,6 +141,24 @@ export default function App() {
     const timer = setInterval(() => setNow(Date.now()), 60000)
     return () => clearInterval(timer)
   }, [])
+
+  const selectTab = (nextTab: Tab) => {
+    setTab(nextTab)
+    setMenuOpen(false)
+    // 等新頁面內容完成排版後直接回到頂部，避免 smooth scroll 被內容高度變化打斷。
+    window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: 'auto' }))
+  }
+
+  useEffect(() => {
+    window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: 'auto' }))
+  }, [tab])
+
+  // 成功橫幅自動消失，不要一直佔著畫面；需要照著做的信件提示保留。
+  useEffect(() => {
+    if (!notice || notice.includes('驗證連結') || notice.includes('重設密碼信')) return
+    const timer = window.setTimeout(() => setNotice(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
   useEffect(() => {
     const standalone = window.matchMedia('(display-mode: standalone)').matches
@@ -255,7 +281,7 @@ export default function App() {
     if (!supabase) return
     setDataLoading(true)
     try {
-      const [countdownResult, wishResult, answerResult, moodResult, missResult, missCountResult, memoryResult] = await Promise.all([
+      const [countdownResult, wishResult, answerResult, moodResult, missResult, missCountResult, memoryResult] = await withTimeout(Promise.all([
         supabase.from('countdowns').select('*').eq('couple_id', targetCoupleId).order('created_at'),
         supabase.from('wishes').select('*').eq('couple_id', targetCoupleId).order('created_at'),
         supabase.from('daily_answers').select('*').eq('couple_id', targetCoupleId).eq('answer_date', today),
@@ -265,7 +291,7 @@ export default function App() {
         supabase.from('miss_you_events').select('id', { count: 'exact', head: true }).eq('couple_id', targetCoupleId),
         supabase.from('memories').select('*').eq('couple_id', targetCoupleId)
           .order('memory_date', { ascending: false }).order('created_at', { ascending: false }),
-      ])
+      ]), 15000, '同步逾時，請檢查網路後重新整理。')
       if (countdownResult.error) throw countdownResult.error
       if (wishResult.error) throw wishResult.error
       if (answerResult.error) throw answerResult.error
@@ -280,6 +306,7 @@ export default function App() {
         // migration 尚未執行時保留原本功能，不讓整個網站載入失敗。
         setFeaturesReady(false)
         setMoods([]); setMissEvents([]); setMissTotal(0); setMemories([])
+        setSyncStatus('online')
         return
       }
       for (const result of optionalResults) if (result.error) throw result.error
@@ -291,14 +318,20 @@ export default function App() {
       const memoryRows = (memoryResult.data ?? []) as MemoryRow[]
       let signedUrls = new Map<string, string>()
       if (memoryRows.length > 0) {
-        const { data: signedData } = await supabase.storage
+        const { data: signedData } = await withTimeout(supabase.storage
           .from('couple-memories')
-          .createSignedUrls(memoryRows.map(row => row.storage_path), 24 * 60 * 60)
+          .createSignedUrls(memoryRows.map(row => row.storage_path), 24 * 60 * 60),
+        15000, '同步逾時，請檢查網路後重新整理。')
         signedUrls = new Map((signedData ?? [])
           .filter(item => item.path && item.signedUrl)
           .map(item => [item.path as string, item.signedUrl as string]))
       }
       setMemories(memoryRows.map(row => mapMemoryRow(row, signedUrls.get(row.storage_path) ?? '')))
+      // 資料成功載入就代表已連線，不只依賴 Realtime 訂閱回呼，避免狀態卡在「連線中」。
+      setSyncStatus('online')
+    } catch (loadError) {
+      if (!navigator.onLine) setSyncStatus('offline')
+      throw loadError
     } finally {
       setDataLoading(false)
     }
@@ -341,8 +374,10 @@ export default function App() {
         { event: '*', schema: 'public', table, filter: `couple_id=eq.${coupleId}` }, scheduleReload)
     }
     channel.on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, scheduleReload)
+    // 訂閱回呼若遲遲沒來，主動重載一次確認連線，避免狀態一直卡在「連線中」。
+    const subscribeTimer = window.setTimeout(scheduleReload, 8000)
     channel.subscribe(status => {
-      if (status === 'SUBSCRIBED') setSyncStatus('online')
+      if (status === 'SUBSCRIBED') { window.clearTimeout(subscribeTimer); setSyncStatus('online') }
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setSyncStatus('offline')
     })
     const handleOnline = () => { setSyncStatus('loading'); scheduleReload() }
@@ -351,6 +386,7 @@ export default function App() {
     window.addEventListener('offline', handleOffline)
     return () => {
       window.clearTimeout(reloadTimer)
+      window.clearTimeout(subscribeTimer)
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
       void supabase?.removeChannel(channel)
@@ -667,7 +703,7 @@ export default function App() {
         <b>{myProfile?.display_name ?? '我'}</b>
         <small>{user.email}</small>
         <p className="avatar-status">{partner
-          ? `已和 ${partnerProfile?.display_name ?? '對方'} 配對 · ${syncStatus === 'online' ? '即時同步中' : syncStatus === 'offline' ? '連線中斷' : '正在連線…'}`
+          ? `已和 ${partnerProfile?.display_name ?? '對方'} 配對 · ${dataLoading ? '同步中…' : syncStatus === 'online' ? '已同步' : syncStatus === 'offline' ? '連線中斷' : '正在連線…'}`
           : coupleId ? '等待對方加入' : '尚未配對'}</p>
         <label className="avatar-name">顯示名稱
           <span className="row">
@@ -839,7 +875,7 @@ export default function App() {
 
     <nav className="tabs" aria-label="功能">{tabs.map(item =>
       <button key={item.id} className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined}
-        onClick={() => { setTab(item.id); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>{item.icon}<span>{item.label}</span></button>)}</nav>
+        onClick={() => selectTab(item.id)}>{item.icon}<span>{item.label}</span></button>)}</nav>
 
     <main className="card">
       {dataLoading && tab !== 'cooling' && <p className="hint">正在同步最新資料…</p>}
@@ -850,7 +886,7 @@ export default function App() {
             <p className="eyebrow left">TODAY WITH YOU</p>
             <h2><Heart size={20} fill="currentColor" /> 今天的我們</h2>
           </div>
-          <span className="sync-pill">{syncStatus === 'online' ? '● 同步中' : '○ 連線中'}</span>
+          <span className="sync-pill">{dataLoading ? '● 同步中…' : syncStatus === 'online' ? '● 已同步' : syncStatus === 'offline' ? '○ 已離線' : '○ 連線中…'}</span>
         </div>
 
         <section className="mood-panel" aria-label="心情狀態">
@@ -901,23 +937,23 @@ export default function App() {
         </section>
 
         <div className="dashboard-grid">
-          <button className="dashboard-card" onClick={() => setTab('countdown')}>
+          <button className="dashboard-card" onClick={() => selectTab('countdown')}>
             <span className="dashboard-label">下一個期待</span>
             <strong>{next ? next.title : '還沒有倒數'}</strong>
             <small>{next ? countdownInfo(next, today).label : '新增下一次見面吧'}</small>
           </button>
-          <button className="dashboard-card" onClick={() => setTab('daily')}>
+          <button className="dashboard-card" onClick={() => selectTab('daily')}>
             <span className="dashboard-label">每日一問</span>
             <strong>{answer.me && answer.partner ? '兩人都回答了' : answer.me ? '等對方回答' : '等你回答'}</strong>
             <small>{dailyQuestion(today)}</small>
           </button>
-          <button className="dashboard-card" onClick={() => setTab('wishes')}>
+          <button className="dashboard-card" onClick={() => selectTab('wishes')}>
             <span className="dashboard-label">一起清單</span>
             <strong>{progressPercent}% 完成</strong>
             <small>{progress.done} / {progress.total} 件 · 還剩 {Math.max(0, progress.total - progress.done)} 件</small>
             <span className="mini-progress"><i style={{ width: `${progressPercent}%` }} /></span>
           </button>
-          <button className="dashboard-card memory-preview" onClick={() => setTab('memories')}>
+          <button className="dashboard-card memory-preview" onClick={() => selectTab('memories')}>
             {latestMemory?.imageUrl && <img src={latestMemory.imageUrl} alt="" />}
             <span className="dashboard-label">最新回憶</span>
             <strong>{latestMemory?.title ?? '放第一張照片'}</strong>
@@ -1077,7 +1113,7 @@ export default function App() {
           <h2><Images size={20} /> 照片牆 · 回憶時間軸</h2>
           <strong>{memories.length} 張</strong>
         </div>
-        <p className="hint">照片放在私人 Supabase Storage，只有你們兩個能透過限時連結查看。</p>
+        <p className="hint">這些照片只有你們兩個看得到。</p>
         <form className="memory-form" onSubmit={uploadMemory}>
           <label className="upload-box">
             {memoryPreview
@@ -1152,6 +1188,6 @@ export default function App() {
     </main>
 
 
-    <footer><Plane size={14} /> 心情、想你、倒數、每日一問、清單與回憶即時同步；冷靜室只留在自己的裝置。</footer>
+    <footer><Plane size={14} aria-hidden="true" /><span>心情、想你、倒數、每日一問、清單與回憶即時同步；冷靜室只留在自己的裝置。</span></footer>
   </div>
 }

@@ -335,3 +335,59 @@ footer{color:var(--muted)}
   .dashboard-grid{grid-template-columns:1fr}
   .countdown-form{grid-template-columns:1fr}
 }
+
+/* 驗收修正：導覽撐滿、內卡寬度統一、照片不裁切 */
+.tabs button{flex:1 1 0;justify-content:center}
+.tabs button span{white-space:nowrap}
+.question,.answer,textarea{max-width:none;width:100%}
+.stack{max-width:none}
+.list>.empty{grid-column:1/-1;width:100%}
+.memory-card>img{object-fit:contain}
+.upload-box img{object-fit:contain}
+.memory-preview img{object-position:center 35%}
+@media(max-width:700px){
+  .tabs button{flex:none}
+}
+
+/* 手機截圖修正：表單欄位不溢出 */
+input,select,textarea{min-width:0;max-width:100%}
+.wish-form>*,.memory-form>*,.countdown-form>*,.stack>*,.stack label>*{min-width:0;max-width:100%}
+.upload-box{width:100%;min-width:0}
+.upload-box img{max-width:100%;height:auto}
+@media(max-width:700px){
+  .wish-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .countdown-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .memory-form{grid-template-columns:minmax(0,1fr)}
+  .memory-form .stack,.memory-form label{width:100%;min-width:0}
+  input[type="date"]{width:100%;min-width:0}
+}
+
+/* 手機底部導覽：貼齊螢幕底部，安全區納入導覽內距 */
+@media(max-width:700px){
+  .page{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  .tabs{left:0;right:0;bottom:0;margin:0;padding:7px max(8px,env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));border-right:0;border-bottom:0;border-left:0;border-radius:22px 22px 0 0;box-shadow:0 -12px 36px rgba(93,52,38,.16)}
+}
+
+/* 手機驗收剩餘修正：選單不溢出、底欄不透字、頁尾圖示完整、登入背景不露黑 */
+:root{color-scheme:light}
+html,body,#root{background:#fff6ee}
+html{scroll-behavior:auto}
+body{background-color:#fff6ee}
+.avatar-dropdown{box-sizing:border-box;width:min(320px,calc(100vw - 24px));max-width:calc(100vw - 24px);overflow-x:hidden;overflow-y:auto}
+.avatar-dropdown>*{min-width:0;max-width:100%}
+.avatar-dropdown b,.avatar-dropdown small,.avatar-status{overflow-wrap:anywhere}
+.avatar-name .row{min-width:0;max-width:100%}
+.avatar-name input{width:100%;min-width:0}
+.avatar-name .secondary{flex:none;padding-left:14px;padding-right:14px}
+.avatar-item{box-sizing:border-box;width:100%;max-width:100%;margin:0;padding:9px 6px}
+footer{align-items:flex-start;line-height:1.6;padding-left:8px;padding-right:8px;overflow:visible}
+footer svg{flex:0 0 auto;width:14px;height:14px;margin-top:4px;overflow:visible}
+footer span{min-width:0;overflow-wrap:anywhere}
+.auth-page{background-color:#ffe9dc}
+.auth-shell,.auth-panel{background:#fffdfb}
+@media(max-width:700px){
+  .tabs{background:#fffdfa;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .avatar-dropdown{right:0;width:min(320px,calc(100vw - 24px));max-height:calc(100dvh - 84px)}
+  .auth-page{min-height:100dvh;background-color:#ffe9dc}
+  .auth-shell{width:100%;max-width:100%}
+}
