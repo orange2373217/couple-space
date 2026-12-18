@@ -145,21 +145,6 @@ export function deriveDailyAnswer(rows: DailyAnswerRow[], currentUserId: string)
   }
 }
 
-export function countdownImportCandidates(local: Countdown[], cloud: Countdown[]): Countdown[] {
-  const existing = new Set(cloud.map(item => `${item.type}|${item.date}|${item.title.trim().toLocaleLowerCase()}`))
-  return local.filter(item => !existing.has(`${item.type}|${item.date}|${item.title.trim().toLocaleLowerCase()}`))
-}
-
-export function wishImportCandidates(local: Wish[], cloud: Wish[]): Wish[] {
-  const existing = new Set(cloud.map(item => item.text.trim().toLocaleLowerCase()))
-  const seen = new Set<string>()
-  return local.filter(item => {
-    const key = item.text.trim().toLocaleLowerCase()
-    if (!key || existing.has(key) || seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-}
 
 export function coolingStorageKey(userId: string): string {
   return `couple-space:cooling:v1:${userId}`

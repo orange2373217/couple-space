@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
-  countdownImportCandidates,
   deriveDailyAnswer,
   formatPairingCode,
   isMissingFeatureError,
   mapMemoryRow,
   missYouStats,
   normalizePairingCode,
-  wishImportCandidates,
   type DailyAnswerRow,
 } from './cloud'
 
@@ -29,23 +27,6 @@ describe('daily answer mapping', () => {
   })
 })
 
-describe('local import candidates', () => {
-  it('skips countdowns already in cloud', () => {
-    const cloud = [{ id: '1', title: '日本之旅', type: 'trip' as const, date: '2027-04-03' }]
-    const local = [...cloud, { id: '2', title: '下次見面', type: 'meet' as const, date: '2026-12-25' }]
-    expect(countdownImportCandidates(local, cloud).map(item => item.title)).toEqual(['下次見面'])
-  })
-
-  it('skips duplicate wishes', () => {
-    const cloud = [{ id: '1', text: '一起去台南', done: false }]
-    const local = [
-      { id: '2', text: '一起去台南', done: true },
-      { id: '3', text: '看海', done: false },
-      { id: '4', text: '看海', done: false },
-    ]
-    expect(wishImportCandidates(local, cloud).map(item => item.text)).toEqual(['看海'])
-  })
-})
 
 
 describe('optimized cloud features', () => {

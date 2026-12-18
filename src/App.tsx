@@ -14,9 +14,9 @@ import {
   type MoodKey, type Wish, type WishCategory,
 } from './lib/couple'
 import {
-  countdownImportCandidates, coolingStorageKey, deriveDailyAnswer, formatPairingCode,
+  coolingStorageKey, deriveDailyAnswer, formatPairingCode,
   friendlyCloudError, isMissingFeatureError, mapCountdownRow, mapMemoryRow, mapWishRow,
-  missYouStats, normalizePairingCode, wishImportCandidates,
+  missYouStats, normalizePairingCode,
   type CoupleMemberRow, type CountdownRow, type DailyAnswerRow, type MemoryRow,
   type MissYouRow, type MoodStatusRow, type ProfileRow, type WishRow,
 } from './lib/cloud'
@@ -128,12 +128,6 @@ export default function App() {
     () => sortedCountdowns(countdowns, today).find(item => countdownInfo(item, today).days >= 0),
     [countdowns, today],
   )
-  const legacyState = useMemo(() => parseCoupleState(localStorage.getItem(COUPLE_STORAGE_KEY)), [])
-  const importKey = coupleId && userId ? `couple-space:local-imported:${coupleId}:${userId}` : ''
-  const [localImported, setLocalImported] = useState(false)
-  const hasLegacySharedData = legacyState.countdowns.length > 0
-    || legacyState.wishes.length > 0
-    || Object.values(legacyState.answers).some(item => item.me.trim())
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60000)
@@ -211,10 +205,6 @@ export default function App() {
   useEffect(() => {
     if (userId) localStorage.setItem(coolingStorageKey(userId), JSON.stringify(coolingNotes))
   }, [coolingNotes, userId])
-
-  useEffect(() => {
-    setLocalImported(importKey ? localStorage.getItem(importKey) === '1' : false)
-  }, [importKey])
 
   const ensureProfile = useCallback(async (currentUser: User) => {
     if (!supabase) return
@@ -527,49 +517,6 @@ export default function App() {
     }, '已離開情侶空間。')
   }
 
-  const importLegacyData = async () => {
-    if (!supabase || !coupleId || !user) return
-    await run(async () => {
-      const countdownCandidates = countdownImportCandidates(legacyState.countdowns, countdowns)
-      if (countdownCandidates.length > 0) {
-        const { error: insertError } = await supabase!.from('countdowns').insert(
-          countdownCandidates.map(item => ({
-            couple_id: coupleId, title: item.title, type: item.type,
-            event_date: item.date, created_by: user.id,
-          })),
-        )
-        if (insertError) throw insertError
-      }
-      const wishCandidates = wishImportCandidates(legacyState.wishes, wishes)
-      if (wishCandidates.length > 0) {
-        const { error: insertError } = await supabase!.from('wishes').insert(
-          wishCandidates.map(item => ({
-            couple_id: coupleId, text: item.text, done: item.done, created_by: user.id,
-            completed_by: item.done ? user.id : null,
-            completed_at: item.done ? new Date().toISOString() : null,
-          })),
-        )
-        if (insertError) throw insertError
-      }
-      const { data: ownAnswers, error: answersError } = await supabase!
-        .from('daily_answers').select('answer_date').eq('couple_id', coupleId).eq('user_id', user.id)
-      if (answersError) throw answersError
-      const existingDates = new Set((ownAnswers ?? []).map(row => row.answer_date as string))
-      const answerCandidates = Object.entries(legacyState.answers)
-        .filter(([answerDate, item]) => item.me.trim() && !existingDates.has(answerDate))
-        .map(([answerDate, item]) => ({
-          couple_id: coupleId, user_id: user.id, answer_date: answerDate, answer: item.me.trim(),
-        }))
-      if (answerCandidates.length > 0) {
-        const { error: insertError } = await supabase!.from('daily_answers').insert(answerCandidates)
-        if (insertError) throw insertError
-      }
-      localStorage.setItem(importKey, '1')
-      setLocalImported(true)
-      await loadCloudData(coupleId, user.id)
-    }, '這台裝置原有資料已匯入雲端。')
-  }
-
   const saveMood = async (mood: MoodKey) => {
     if (!supabase || !coupleId || !user) return
     await run(async () => {
@@ -834,11 +781,6 @@ export default function App() {
       </>}
     </section>}
 
-    {hasLegacySharedData && !localImported && <section className="card compact-card">
-      <h2><Sparkles size={20} /> 匯入這台裝置的舊資料</h2>
-      <p className="hint">偵測到原型版留下的倒數、願望或每日回答。匯入時會略過雲端已有的相同項目；冷靜室不會匯入。</p>
-      <button className="primary" onClick={importLegacyData} disabled={busy}>匯入雲端</button>
-    </section>}
 
     <nav className="tabs" aria-label="功能">{tabs.map(item =>
       <button key={item.id} className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined}
