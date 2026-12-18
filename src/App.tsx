@@ -47,6 +47,7 @@ function parseCoolingNotes(raw: string | null): CoolingNote[] {
 export default function App() {
   const today = todayKey()
   const [tab, setTab] = useState<Tab>('home')
+  const [menuOpen, setMenuOpen] = useState(false)
   const [now, setNow] = useState(Date.now())
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured)
@@ -654,8 +655,35 @@ export default function App() {
     <button className="primary" onClick={installApp}>安裝</button>
   </section> : null
 
+
+  const avatarMenu = user ? <div className="avatar-menu">
+    <button className="avatar-button" onClick={() => setMenuOpen(open => !open)}
+      aria-haspopup="menu" aria-expanded={menuOpen} aria-label="帳號選單">
+      {(myProfile?.display_name ?? user.email ?? '?').trim().charAt(0).toUpperCase()}
+    </button>
+    {menuOpen && <>
+      <button className="avatar-backdrop" aria-label="關閉選單" onClick={() => setMenuOpen(false)} />
+      <div className="avatar-dropdown" role="menu">
+        <b>{myProfile?.display_name ?? '我'}</b>
+        <small>{user.email}</small>
+        <p className="avatar-status">{partner
+          ? `已和 ${partnerProfile?.display_name ?? '對方'} 配對 · ${syncStatus === 'online' ? '即時同步中' : syncStatus === 'offline' ? '連線中斷' : '正在連線…'}`
+          : coupleId ? '等待對方加入' : '尚未配對'}</p>
+        <label className="avatar-name">顯示名稱
+          <span className="row">
+            <input value={profileNameDraft} onChange={event => setProfileNameDraft(event.target.value)} maxLength={40} aria-label="顯示名稱" />
+            <button className="secondary" onClick={saveProfileName} disabled={busy || !profileNameDraft.trim()}>更新</button>
+          </span>
+        </label>
+        {coupleId && <button className="avatar-item" onClick={() => { setMenuOpen(false); void run(refreshAll) }} disabled={busy}><RefreshCw size={15} /> 重新整理</button>}
+        {coupleId && <button className="avatar-item danger" onClick={() => { setMenuOpen(false); leaveCouple() }} disabled={busy}>離開這個情侶空間</button>}
+        <button className="avatar-item" onClick={() => supabase?.auth.signOut()}><LogOut size={15} /> 登出</button>
+      </div>
+    </>}
+  </div> : null
+
   const header = (
-    <header className="hero">
+    <header className="hero">{avatarMenu}
       <div className="hero-icon"><Heart fill="currentColor" /></div>
       <p className="eyebrow">只屬於兩個人的小地方</p>
       <h1>情侶空間</h1>
@@ -738,10 +766,6 @@ export default function App() {
   if (!coupleId) {
     return <div className="page">{header}
       <main className="card pairing-card">
-        <div className="account-line">
-          <span>{myProfile?.display_name ?? user.email}</span>
-          <button className="ghost" onClick={() => supabase?.auth.signOut()}><LogOut size={16} /> 登出</button>
-        </div>
         <h2><Link2 size={20} /> 連到同一個情侶空間</h2>
         {alerts}
         {installCard}
@@ -769,13 +793,10 @@ export default function App() {
 
   return <div className="page">
     {header}
-    <section className="sync-bar" aria-label="同步狀態">
-      <div>
-        <b>{partner ? `已和 ${partnerProfile?.display_name ?? '對方'} 配對` : '等待對方加入'}</b>
-        <small>{syncStatus === 'online' ? '即時同步中' : syncStatus === 'offline' ? '連線中斷，恢復後會自動更新' : '正在連線…'}</small>
-      </div>
-      <button className="ghost" onClick={() => run(refreshAll)} disabled={busy} aria-label="重新整理"><RefreshCw size={16} /></button>
-    </section>
+    {(!partner || syncStatus !== 'online') && <p className="sync-note" role="status">
+      {!partner ? '等待對方加入' : syncStatus === 'offline' ? '連線中斷，恢復後會自動更新' : '正在連線…'}
+      <button className="sync-note-refresh" onClick={() => run(refreshAll)} disabled={busy} aria-label="重新整理"><RefreshCw size={13} /></button>
+    </p>}
     {alerts}
 
     {featuresReady === false && <section className="card compact-card feature-notice">
@@ -1121,16 +1142,6 @@ export default function App() {
       </>}
     </main>
 
-    <section className="card compact-card account-card">
-      <h2><Users size={20} /> 帳號</h2>
-      <div className="row wrap">
-        <input value={profileNameDraft} onChange={event => setProfileNameDraft(event.target.value)} maxLength={40} aria-label="顯示名稱" />
-        <button className="secondary" onClick={saveProfileName} disabled={busy || !profileNameDraft.trim()}>更新名字</button>
-        <button className="ghost" onClick={() => supabase?.auth.signOut()}><LogOut size={16} /> 登出</button>
-      </div>
-      <p className="hint">{user.email}</p>
-      <button className="danger-link" onClick={leaveCouple} disabled={busy}>離開這個情侶空間</button>
-    </section>
 
     <footer><Plane size={14} /> 心情、想你、倒數、每日一問、清單與回憶即時同步；冷靜室只留在自己的裝置。</footer>
   </div>
