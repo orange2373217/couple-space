@@ -1,5 +1,5 @@
-// 情侶空間原型：一起倒數、每日一問、願望清單、吵架冷靜室。
-// 前端原型，狀態存 localStorage；之後接兩人同步時把這層換成 Supabase。
+// 情侶空間共用型別與純邏輯：倒數、每日一問、願望清單、冷靜室。
+// 共同資料由 Supabase 同步；冷靜室仍只存 localStorage。
 
 export type CountdownType = 'meet' | 'anniversary' | 'trip'
 
