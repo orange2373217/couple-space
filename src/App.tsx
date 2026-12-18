@@ -14,7 +14,7 @@ import {
   friendlyCloudError, mapCountdownRow, mapWishRow, normalizePairingCode, wishImportCandidates,
   type CoupleMemberRow, type CountdownRow, type DailyAnswerRow, type ProfileRow, type WishRow,
 } from './lib/cloud'
-import { isSupabaseConfigured, supabase } from './lib/supabase'
+import { isSupabaseConfigured, supabase, supabaseInitError } from './lib/supabase'
 
 type Tab = 'countdown' | 'daily' | 'wishes' | 'cooling'
 type AuthMode = 'login' | 'signup'
@@ -97,12 +97,23 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!supabase) return
+    if (!supabase) { setAuthLoading(false); return }
     let mounted = true
+    const timeout = window.setTimeout(() => {
+      if (!mounted) return
+      setAuthLoading(false)
+      setError('確認登入狀態逾時，請重新整理；如果還是不行，檢查 Supabase 設定。')
+    }, 10000)
     supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!mounted) return
+      window.clearTimeout(timeout)
       if (sessionError) setError(friendlyCloudError(sessionError.message))
       setSession(data.session)
+      setAuthLoading(false)
+    }).catch(sessionError => {
+      if (!mounted) return
+      window.clearTimeout(timeout)
+      setError(friendlyCloudError(sessionError instanceof Error ? sessionError.message : String(sessionError)))
       setAuthLoading(false)
     })
     const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
@@ -114,7 +125,7 @@ export default function App() {
         setAnswer({ me: '', partner: '' }); setInviteCode(''); setPasswordRecovery(false)
       }
     })
-    return () => { mounted = false; listener.subscription.unsubscribe() }
+    return () => { mounted = false; window.clearTimeout(timeout); listener.subscription.unsubscribe() }
   }, [])
 
   // 冷靜室只存這台裝置，並依登入帳號分開；舊原型資料第一次登入時搬到目前帳號。
@@ -450,10 +461,11 @@ export default function App() {
     {notice && <p className="alert success" role="status">{notice}</p>}
   </>
 
-  if (!isSupabaseConfigured) {
+  if (!isSupabaseConfigured || !supabase) {
     return <div className="page">{header}
       <main className="card setup-card">
         <h2><Link2 size={20} /> 還差 Supabase 設定</h2>
+        {supabaseInitError && <p className="alert error" role="alert">{supabaseInitError}</p>}
         <p>同步功能需要先建立 Supabase 專案、執行 migration，並設定兩個環境變數：</p>
         <pre>{'VITE_SUPABASE_URL=\nVITE_SUPABASE_ANON_KEY='}</pre>
         <p className="hint">完整步驟在 README 的「Supabase 同步設定」。設定完成後重新部署即可登入配對。</p>
