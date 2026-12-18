@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import {
-  CalendarHeart, Check, Copy, Heart, Link2, Lock, LogOut, MessageCircleHeart,
-  Plane, Plus, RefreshCw, Sparkles, Trash2, Users,
+  CalendarHeart, Check, Copy, Download, Heart, Home, ImagePlus, Images, Link2,
+  ListChecks, Lock, LogOut, MessageCircleHeart, Plane, Plus, RefreshCw, Send,
+  Sparkles, Trash2, Users,
 } from 'lucide-react'
 import {
-  COUPLE_STORAGE_KEY, COUNTDOWN_TYPE_LABEL, coolingRemainingMs, countdownInfo, dailyQuestion,
-  formatRemaining, parseCoupleState, sortedCountdowns, todayKey, wishProgress,
-  type CoolingNote, type Countdown, type CountdownType, type DailyAnswer, type Wish,
+  COUPLE_STORAGE_KEY, COUNTDOWN_TYPE_LABEL, MOODS, WISH_CATEGORY_LABEL,
+  coolingRemainingMs, countdownInfo, dailyQuestion, formatMonthLabel, formatRemaining,
+  groupMemoriesByMonth, moodMeta, parseCoupleState, relativeTimeLabel, sortedCountdowns,
+  todayKey, wishCategoryProgress, wishProgress,
+  type CoolingNote, type Countdown, type CountdownType, type DailyAnswer, type MemoryItem,
+  type MoodKey, type Wish, type WishCategory,
 } from './lib/couple'
 import {
   countdownImportCandidates, coolingStorageKey, deriveDailyAnswer, formatPairingCode,
-  friendlyCloudError, mapCountdownRow, mapWishRow, normalizePairingCode, wishImportCandidates,
-  type CoupleMemberRow, type CountdownRow, type DailyAnswerRow, type ProfileRow, type WishRow,
+  friendlyCloudError, isMissingFeatureError, mapCountdownRow, mapMemoryRow, mapWishRow,
+  missYouStats, normalizePairingCode, wishImportCandidates,
+  type CoupleMemberRow, type CountdownRow, type DailyAnswerRow, type MemoryRow,
+  type MissYouRow, type MoodStatusRow, type ProfileRow, type WishRow,
 } from './lib/cloud'
 import { isSupabaseConfigured, supabase, supabaseInitError } from './lib/supabase'
 
-type Tab = 'countdown' | 'daily' | 'wishes' | 'cooling'
+type Tab = 'home' | 'countdown' | 'daily' | 'wishes' | 'memories' | 'cooling'
 type AuthMode = 'login' | 'signup'
 type SyncStatus = 'loading' | 'online' | 'offline'
 
@@ -40,7 +46,7 @@ function parseCoolingNotes(raw: string | null): CoolingNote[] {
 
 export default function App() {
   const today = todayKey()
-  const [tab, setTab] = useState<Tab>('countdown')
+  const [tab, setTab] = useState<Tab>('home')
   const [now, setNow] = useState(Date.now())
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured)
@@ -56,6 +62,14 @@ export default function App() {
   const [countdowns, setCountdowns] = useState<Countdown[]>([])
   const [wishes, setWishes] = useState<Wish[]>([])
   const [answer, setAnswer] = useState<DailyAnswer>({ me: '', partner: '' })
+  const [moods, setMoods] = useState<MoodStatusRow[]>([])
+  const [missEvents, setMissEvents] = useState<MissYouRow[]>([])
+  const [missTotal, setMissTotal] = useState(0)
+  const [memories, setMemories] = useState<MemoryItem[]>([])
+  const [featuresReady, setFeaturesReady] = useState<boolean | null>(null)
+  const [heartBurst, setHeartBurst] = useState(0)
+  const [installPrompt, setInstallPrompt] = useState<Event | null>(null)
+  const [isStandalone, setIsStandalone] = useState(false)
   const [coolingNotes, setCoolingNotes] = useState<CoolingNote[]>([])
   const [authMode, setAuthMode] = useState<AuthMode>('login')
   const [passwordRecovery, setPasswordRecovery] = useState(false)
@@ -71,6 +85,15 @@ export default function App() {
   const [type, setType] = useState<CountdownType>('meet')
   const [date, setDate] = useState(today)
   const [wish, setWish] = useState('')
+  const [wishCategory, setWishCategory] = useState<WishCategory>('date')
+  const [wishTargetDate, setWishTargetDate] = useState('')
+  const [wishFilter, setWishFilter] = useState<'all' | 'open' | 'done' | WishCategory>('all')
+  const [moodNote, setMoodNote] = useState('')
+  const [memoryTitle, setMemoryTitle] = useState('')
+  const [memoryNote, setMemoryNote] = useState('')
+  const [memoryDate, setMemoryDate] = useState(today)
+  const [memoryFile, setMemoryFile] = useState<File | null>(null)
+  const [memoryPreview, setMemoryPreview] = useState('')
   const [note, setNote] = useState('')
   const [draftMe, setDraftMe] = useState('')
 
@@ -80,6 +103,20 @@ export default function App() {
   const myProfile = profiles.find(profile => profile.id === userId)
   const partnerProfile = profiles.find(profile => profile.id === partner?.user_id)
   const progress = wishProgress(wishes)
+  const progressPercent = progress.total ? Math.round(progress.done / progress.total * 100) : 0
+  const categoryProgress = wishCategoryProgress(wishes)
+  const filteredWishes = wishes.filter(item => {
+    if (wishFilter === 'all') return true
+    if (wishFilter === 'open') return !item.done
+    if (wishFilter === 'done') return item.done
+    return (item.category ?? 'daily') === wishFilter
+  })
+  const myMood = moods.find(item => item.user_id === userId)
+  const partnerMood = moods.find(item => item.user_id === partner?.user_id)
+  const missStats = userId
+    ? missYouStats(missEvents, userId, today)
+    : { total: 0, mineToday: 0, partnerToday: 0, latestPartnerAt: null, latestMineAt: null }
+  const latestMemory = memories[0]
   const next = useMemo(
     () => sortedCountdowns(countdowns, today).find(item => countdownInfo(item, today).days >= 0),
     [countdowns, today],
@@ -94,6 +131,18 @@ export default function App() {
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60000)
     return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    const standalone = window.matchMedia('(display-mode: standalone)').matches
+      || (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+    setIsStandalone(standalone)
+    const handleInstallPrompt = (event: Event) => {
+      event.preventDefault()
+      setInstallPrompt(event)
+    }
+    window.addEventListener('beforeinstallprompt', handleInstallPrompt)
+    return () => window.removeEventListener('beforeinstallprompt', handleInstallPrompt)
   }, [])
 
   useEffect(() => {
@@ -122,6 +171,7 @@ export default function App() {
       setAuthLoading(false)
       if (!nextSession) {
         setCoupleId(null); setMembers([]); setProfiles([]); setCountdowns([]); setWishes([])
+        setMoods([]); setMissEvents([]); setMissTotal(0); setMemories([]); setFeaturesReady(null)
         setAnswer({ me: '', partner: '' }); setInviteCode(''); setPasswordRecovery(false)
       }
     })
@@ -204,10 +254,16 @@ export default function App() {
     if (!supabase) return
     setDataLoading(true)
     try {
-      const [countdownResult, wishResult, answerResult] = await Promise.all([
+      const [countdownResult, wishResult, answerResult, moodResult, missResult, missCountResult, memoryResult] = await Promise.all([
         supabase.from('countdowns').select('*').eq('couple_id', targetCoupleId).order('created_at'),
         supabase.from('wishes').select('*').eq('couple_id', targetCoupleId).order('created_at'),
         supabase.from('daily_answers').select('*').eq('couple_id', targetCoupleId).eq('answer_date', today),
+        supabase.from('mood_statuses').select('*').eq('couple_id', targetCoupleId),
+        supabase.from('miss_you_events').select('*').eq('couple_id', targetCoupleId)
+          .order('created_at', { ascending: false }).limit(500),
+        supabase.from('miss_you_events').select('id', { count: 'exact', head: true }).eq('couple_id', targetCoupleId),
+        supabase.from('memories').select('*').eq('couple_id', targetCoupleId)
+          .order('memory_date', { ascending: false }).order('created_at', { ascending: false }),
       ])
       if (countdownResult.error) throw countdownResult.error
       if (wishResult.error) throw wishResult.error
@@ -215,6 +271,33 @@ export default function App() {
       setCountdowns(((countdownResult.data ?? []) as CountdownRow[]).map(mapCountdownRow))
       setWishes(((wishResult.data ?? []) as WishRow[]).map(mapWishRow))
       setAnswer(deriveDailyAnswer((answerResult.data ?? []) as DailyAnswerRow[], currentUserId))
+
+      const optionalResults = [moodResult, missResult, missCountResult, memoryResult]
+      const missingFeature = optionalResults.some(result =>
+        result.error && isMissingFeatureError(result.error.message))
+      if (missingFeature) {
+        // migration 尚未執行時保留原本功能，不讓整個網站載入失敗。
+        setFeaturesReady(false)
+        setMoods([]); setMissEvents([]); setMissTotal(0); setMemories([])
+        return
+      }
+      for (const result of optionalResults) if (result.error) throw result.error
+      setFeaturesReady(true)
+      setMoods((moodResult.data ?? []) as MoodStatusRow[])
+      setMissEvents((missResult.data ?? []) as MissYouRow[])
+      setMissTotal(missCountResult.count ?? (missResult.data ?? []).length)
+
+      const memoryRows = (memoryResult.data ?? []) as MemoryRow[]
+      let signedUrls = new Map<string, string>()
+      if (memoryRows.length > 0) {
+        const { data: signedData } = await supabase.storage
+          .from('couple-memories')
+          .createSignedUrls(memoryRows.map(row => row.storage_path), 24 * 60 * 60)
+        signedUrls = new Map((signedData ?? [])
+          .filter(item => item.path && item.signedUrl)
+          .map(item => [item.path as string, item.signedUrl as string]))
+      }
+      setMemories(memoryRows.map(row => mapMemoryRow(row, signedUrls.get(row.storage_path) ?? '')))
     } finally {
       setDataLoading(false)
     }
@@ -235,6 +318,8 @@ export default function App() {
   }, [loadCloudData, loadMembership, user])
 
   useEffect(() => { setProfileNameDraft(myProfile?.display_name ?? '') }, [myProfile?.display_name])
+  useEffect(() => { setMoodNote(myMood?.note ?? '') }, [myMood?.note])
+  useEffect(() => () => { if (memoryPreview) URL.revokeObjectURL(memoryPreview) }, [memoryPreview])
 
   useEffect(() => {
     if (!supabase || !coupleId || !user) return
@@ -270,6 +355,29 @@ export default function App() {
       void supabase?.removeChannel(channel)
     }
   }, [coupleId, loadCloudData, loadMembership, user])
+
+  useEffect(() => {
+    if (!supabase || !coupleId || !user || featuresReady !== true) return
+    let reloadTimer: number | undefined
+    const scheduleReload = () => {
+      window.clearTimeout(reloadTimer)
+      reloadTimer = window.setTimeout(() => {
+        loadCloudData(coupleId, user.id).catch(reloadError => setError(friendlyCloudError(
+          reloadError instanceof Error ? reloadError.message : String(reloadError),
+        )))
+      }, 250)
+    }
+    const channel = supabase.channel(`couple-space-features:${coupleId}`)
+    for (const table of ['mood_statuses', 'miss_you_events', 'memories'] as const) {
+      channel.on('postgres_changes',
+        { event: '*', schema: 'public', table, filter: `couple_id=eq.${coupleId}` }, scheduleReload)
+    }
+    channel.subscribe()
+    return () => {
+      window.clearTimeout(reloadTimer)
+      void supabase?.removeChannel(channel)
+    }
+  }, [coupleId, featuresReady, loadCloudData, user])
 
   const run = async (action: () => Promise<void>, success = '') => {
     setBusy(true); setError(''); setNotice('')
@@ -390,7 +498,7 @@ export default function App() {
     await run(async () => {
       const { error: rpcError } = await supabase!.rpc('leave_couple')
       if (rpcError) throw rpcError
-      setInviteCode(''); setCountdowns([]); setWishes([]); setAnswer({ me: '', partner: '' })
+      setInviteCode(''); setCountdowns([]); setWishes([]); setMoods([]); setMissEvents([]); setMissTotal(0); setMemories([]); setAnswer({ me: '', partner: '' })
       await refreshAll()
     }, '已離開情侶空間。')
   }
@@ -438,12 +546,113 @@ export default function App() {
     }, '這台裝置原有資料已匯入雲端。')
   }
 
+  const saveMood = async (mood: MoodKey) => {
+    if (!supabase || !coupleId || !user) return
+    await run(async () => {
+      const { error: upsertError } = await supabase!.from('mood_statuses').upsert({
+        couple_id: coupleId,
+        user_id: user.id,
+        mood,
+        note: moodNote.trim().slice(0, 80),
+      }, { onConflict: 'couple_id,user_id' })
+      if (upsertError) throw upsertError
+      await loadCloudData(coupleId, user.id)
+    }, '心情已更新，對方打開就能看到。')
+  }
+
+  const sendMissYou = async () => {
+    if (!supabase || !coupleId || !user) return
+    setHeartBurst(value => value + 1)
+    await run(async () => {
+      const { error: insertError } = await supabase!.from('miss_you_events').insert({
+        couple_id: coupleId,
+        sender_id: user.id,
+      })
+      if (insertError) throw insertError
+      await loadCloudData(coupleId, user.id)
+    }, partner ? `已經把想念送給 ${partnerProfile?.display_name ?? '對方'} 了。` : '想念先存好了，對方加入後看得到。')
+  }
+
+  const chooseMemoryFile = (file: File | null) => {
+    setError('')
+    if (!file) {
+      setMemoryFile(null); setMemoryPreview(''); return
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(file.type)) {
+      setError('只支援 JPG、PNG、WebP 或 HEIC 圖片。'); return
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setError('照片太大了，請選 8MB 以下的圖片。'); return
+    }
+    setMemoryFile(file)
+    setMemoryPreview(URL.createObjectURL(file))
+    if (!memoryTitle.trim()) setMemoryTitle(file.name.replace(/\.[^.]+$/, '').slice(0, 80))
+  }
+
+  const uploadMemory = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!supabase || !coupleId || !user || !memoryFile || !memoryTitle.trim() || !memoryDate) return
+    await run(async () => {
+      const extension = memoryFile.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
+      const storagePath = `${coupleId}/${user.id}/${uid()}.${extension}`
+      const { error: uploadError } = await supabase!.storage
+        .from('couple-memories')
+        .upload(storagePath, memoryFile, { contentType: memoryFile.type, upsert: false })
+      if (uploadError) throw uploadError
+      const { error: insertError } = await supabase!.from('memories').insert({
+        couple_id: coupleId,
+        title: memoryTitle.trim(),
+        note: memoryNote.trim(),
+        memory_date: memoryDate,
+        storage_path: storagePath,
+        created_by: user.id,
+      })
+      if (insertError) {
+        await supabase!.storage.from('couple-memories').remove([storagePath])
+        throw insertError
+      }
+      setMemoryTitle(''); setMemoryNote(''); setMemoryFile(null); setMemoryPreview('')
+      await loadCloudData(coupleId, user.id)
+    }, '回憶已放進你們的照片牆。')
+  }
+
+  const deleteMemory = async (memory: MemoryItem) => {
+    if (!supabase || !coupleId || !user || !window.confirm(`確定刪除「${memory.title}」這張回憶照片嗎？`)) return
+    await run(async () => {
+      const { error: deleteError } = await supabase!.from('memories').delete().eq('id', memory.id)
+      if (deleteError) throw deleteError
+      await supabase!.storage.from('couple-memories').remove([memory.storagePath])
+      await loadCloudData(coupleId, user.id)
+    }, '回憶照片已刪除。')
+  }
+
+  const installApp = async () => {
+    const prompt = installPrompt as (Event & {
+      prompt?: () => Promise<void>
+      userChoice?: Promise<{ outcome: string }>
+    }) | null
+    if (!prompt?.prompt) return
+    await prompt.prompt()
+    await prompt.userChoice
+    setInstallPrompt(null)
+  }
+
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
-    { id: 'countdown', label: '一起倒數', icon: <CalendarHeart size={18} /> },
-    { id: 'daily', label: '每日一問', icon: <MessageCircleHeart size={18} /> },
-    { id: 'wishes', label: '願望清單', icon: <Sparkles size={18} /> },
-    { id: 'cooling', label: '冷靜室', icon: <Lock size={18} /> },
+    { id: 'home', label: '首頁', icon: <Home size={19} /> },
+    { id: 'countdown', label: '倒數', icon: <CalendarHeart size={19} /> },
+    { id: 'daily', label: '每日一問', icon: <MessageCircleHeart size={19} /> },
+    { id: 'wishes', label: '一起清單', icon: <ListChecks size={19} /> },
+    { id: 'memories', label: '回憶', icon: <Images size={19} /> },
+    { id: 'cooling', label: '冷靜室', icon: <Lock size={19} /> },
   ]
+
+  const installCard = installPrompt && !isStandalone ? <section className="card compact-card install-card">
+    <div>
+      <h2><Download size={20} /> 加到主畫面</h2>
+      <p className="hint">像 App 一樣從手機桌面打開情侶空間。</p>
+    </div>
+    <button className="primary" onClick={installApp}>安裝</button>
+  </section> : null
 
   const header = (
     <header className="hero">
@@ -483,6 +692,7 @@ export default function App() {
         <h2><Users size={20} /> {authMode === 'login' ? '登入情侶空間' : '建立你的帳號'}</h2>
         <p className="hint">兩個人各註冊一個帳號，再用配對碼連到同一個空間。</p>
         {alerts}
+        {installCard}
         <form className="stack" onSubmit={handleAuth}>
           {authMode === 'signup' && <label>你的名字
             <input value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="對方會看到這個名字" maxLength={40} />
@@ -534,6 +744,7 @@ export default function App() {
         </div>
         <h2><Link2 size={20} /> 連到同一個情侶空間</h2>
         {alerts}
+        {installCard}
         <section className="pair-option">
           <h3>我來建立</h3>
           <p className="hint">產生一組 7 天有效的配對碼，傳給對方。</p>
@@ -567,6 +778,14 @@ export default function App() {
     </section>
     {alerts}
 
+    {featuresReady === false && <section className="card compact-card feature-notice">
+      <h2><Sparkles size={20} /> 新功能還差一步</h2>
+      <p className="hint">心情狀態、想你按鈕與照片牆需要先在 Supabase SQL Editor 執行
+        <code>20261218160000_couple_features.sql</code>。執行前，倒數、每日一問與一起清單仍可正常使用。</p>
+    </section>}
+
+    {installCard}
+
     {!partner && <section className="card compact-card">
       <h2><Link2 size={20} /> 把配對碼傳給對方</h2>
       {inviteCode ? <>
@@ -589,10 +808,93 @@ export default function App() {
     </section>}
 
     <nav className="tabs" aria-label="功能">{tabs.map(item =>
-      <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>{item.icon}{item.label}</button>)}</nav>
+      <button key={item.id} className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined}
+        onClick={() => { setTab(item.id); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>{item.icon}<span>{item.label}</span></button>)}</nav>
 
     <main className="card">
       {dataLoading && tab !== 'cooling' && <p className="hint">正在同步最新資料…</p>}
+
+      {tab === 'home' && <>
+        <div className="home-heading">
+          <div>
+            <p className="eyebrow left">TODAY WITH YOU</p>
+            <h2><Heart size={20} fill="currentColor" /> 今天的我們</h2>
+          </div>
+          <span className="sync-pill">{syncStatus === 'online' ? '● 同步中' : '○ 連線中'}</span>
+        </div>
+
+        <section className="mood-panel" aria-label="心情狀態">
+          <div className="mood-people">
+            {[
+              { name: myProfile?.display_name ?? '我', mood: myMood, mine: true },
+              { name: partnerProfile?.display_name ?? '對方', mood: partnerMood, mine: false },
+            ].map(person => {
+              const meta = moodMeta(person.mood?.mood)
+              return <article key={person.mine ? 'me' : 'partner'} className="mood-person">
+                <div className="avatar" aria-hidden="true">{meta?.emoji ?? '💭'}</div>
+                <div>
+                  <b>{person.name}</b>
+                  <span>{meta ? `${meta.label} · ${person.mood?.note || meta.hint}` : '還沒更新心情'}</span>
+                  <small>{person.mood ? relativeTimeLabel(person.mood.updated_at, now) : '等一個小訊號'}</small>
+                </div>
+              </article>
+            })}
+          </div>
+          <div className="mood-picker" aria-label="選擇我的心情">
+            {MOODS.map(mood => <button key={mood.key} type="button"
+              className={myMood?.mood === mood.key ? 'selected' : ''}
+              disabled={busy || featuresReady !== true}
+              onClick={() => void saveMood(mood.key)}>
+              <span aria-hidden="true">{mood.emoji}</span>{mood.label}
+            </button>)}
+          </div>
+          <div className="row wrap mood-note-row">
+            <input value={moodNote} onChange={event => setMoodNote(event.target.value)}
+              placeholder="加一句給對方看，例如：今天想早點聽到你的聲音" maxLength={80} />
+            <button className="secondary" disabled={busy || featuresReady !== true || !myMood}
+              onClick={() => myMood && void saveMood(myMood.mood)}>更新一句話</button>
+          </div>
+        </section>
+
+        <section className="miss-panel">
+          <div>
+            <h3>想你按鈕</h3>
+            <p>{missStats.latestPartnerAt
+              ? `${partnerProfile?.display_name ?? '對方'}${relativeTimeLabel(missStats.latestPartnerAt, now)}想你了`
+              : '不用等有事才聯絡，按一下就是訊號。'}</p>
+            <small>今天你按了 {missStats.mineToday} 次 · 對方按了 {missStats.partnerToday} 次 · 累計 {missTotal} 次</small>
+          </div>
+          <button className="miss-button" disabled={busy || featuresReady !== true} onClick={() => void sendMissYou()}>
+            <Heart fill="currentColor" /> 想你
+            {heartBurst > 0 && <span key={heartBurst} className="heart-burst" aria-hidden="true">♥</span>}
+          </button>
+        </section>
+
+        <div className="dashboard-grid">
+          <button className="dashboard-card" onClick={() => setTab('countdown')}>
+            <span className="dashboard-label">下一個期待</span>
+            <strong>{next ? next.title : '還沒有倒數'}</strong>
+            <small>{next ? countdownInfo(next, today).label : '新增下一次見面吧'}</small>
+          </button>
+          <button className="dashboard-card" onClick={() => setTab('daily')}>
+            <span className="dashboard-label">每日一問</span>
+            <strong>{answer.me && answer.partner ? '兩人都回答了' : answer.me ? '等對方回答' : '等你回答'}</strong>
+            <small>{dailyQuestion(today)}</small>
+          </button>
+          <button className="dashboard-card" onClick={() => setTab('wishes')}>
+            <span className="dashboard-label">一起清單</span>
+            <strong>{progressPercent}% 完成</strong>
+            <small>{progress.done} / {progress.total} 件 · 還剩 {Math.max(0, progress.total - progress.done)} 件</small>
+            <span className="mini-progress"><i style={{ width: `${progressPercent}%` }} /></span>
+          </button>
+          <button className="dashboard-card memory-preview" onClick={() => setTab('memories')}>
+            {latestMemory?.imageUrl && <img src={latestMemory.imageUrl} alt="" />}
+            <span className="dashboard-label">最新回憶</span>
+            <strong>{latestMemory?.title ?? '放第一張照片'}</strong>
+            <small>{latestMemory ? `${latestMemory.memoryDate} · 共 ${memories.length} 張` : '建立屬於你們的照片牆'}</small>
+          </button>
+        </div>
+      </>}
 
       {tab === 'countdown' && <>
         <h2><Users size={20} /> 一起倒數</h2>
@@ -657,27 +959,60 @@ export default function App() {
       </>}
 
       {tab === 'wishes' && <>
-        <h2><Sparkles size={20} /> 願望清單</h2>
-        <div className="progress"><div style={{ width: progress.total ? `${progress.done / progress.total * 100}%` : '0%' }} /></div>
-        <p className="hint">完成 {progress.done} / {progress.total}</p>
-        <form className="row" onSubmit={event => {
+        <div className="section-heading">
+          <h2><ListChecks size={20} /> 一起清單</h2>
+          <strong>{progressPercent}%</strong>
+        </div>
+        <div className="progress" aria-label={`完成 ${progressPercent}%`}>
+          <div style={{ width: `${progressPercent}%` }} />
+        </div>
+        <p className="hint">完成 {progress.done} / {progress.total} 件，還剩 {Math.max(0, progress.total - progress.done)} 件一起完成。</p>
+        {categoryProgress.length > 0 && <div className="category-progress">
+          {categoryProgress.map(item => <button key={item.category} type="button"
+            className={wishFilter === item.category ? 'selected' : ''}
+            onClick={() => setWishFilter(wishFilter === item.category ? 'all' : item.category)}>
+            <span>{WISH_CATEGORY_LABEL[item.category]}</span>
+            <b>{item.done}/{item.total}</b>
+            <i><em style={{ width: item.total ? `${item.done / item.total * 100}%` : '0%' }} /></i>
+          </button>)}
+        </div>}
+        <form className="wish-form" onSubmit={event => {
           event.preventDefault()
           if (!wish.trim() || !supabase) return
           void run(async () => {
-            const { error: insertError } = await supabase!.from('wishes').insert({
+            const payload = {
               couple_id: coupleId, text: wish.trim(), done: false, created_by: user.id,
-            })
+              category: wishCategory, target_date: wishTargetDate || null,
+            }
+            let { error: insertError } = await supabase!.from('wishes').insert(payload)
+            if (insertError && isMissingFeatureError(insertError.message)) {
+              const fallback = await supabase!.from('wishes').insert({
+                couple_id: coupleId, text: wish.trim(), done: false, created_by: user.id,
+              })
+              insertError = fallback.error
+            }
             if (insertError) throw insertError
-            setWish('')
+            setWish(''); setWishTargetDate('')
             await loadCloudData(coupleId, user.id)
           })
         }}>
           <input value={wish} onChange={event => setWish(event.target.value)} placeholder="想一起做的事、想吃的店" maxLength={160} />
+          <select value={wishCategory} onChange={event => setWishCategory(event.target.value as WishCategory)} aria-label="分類">
+            {(Object.keys(WISH_CATEGORY_LABEL) as WishCategory[]).map(key =>
+              <option key={key} value={key}>{WISH_CATEGORY_LABEL[key]}</option>)}
+          </select>
+          <input type="date" value={wishTargetDate} onChange={event => setWishTargetDate(event.target.value)} aria-label="目標日期" />
           <button className="primary" disabled={busy}><Plus size={16} /> 新增</button>
         </form>
-        <div className="list">{wishes.map(item => (
-          <div key={item.id} className="item">
-            <button className={`check ${item.done ? 'done' : ''}`} aria-label="完成" disabled={busy} onClick={() => void run(async () => {
+        <div className="filter-row" aria-label="清單篩選">
+          {([
+            ['all', '全部'], ['open', '還沒完成'], ['done', '已完成'],
+          ] as const).map(([value, label]) => <button key={value} type="button"
+            className={wishFilter === value ? 'selected' : ''} onClick={() => setWishFilter(value)}>{label}</button>)}
+        </div>
+        <div className="list">{filteredWishes.map(item => (
+          <div key={item.id} className="item wish-item">
+            <button className={`check ${item.done ? 'done' : ''}`} aria-label={item.done ? '取消完成' : '標記完成'} disabled={busy} onClick={() => void run(async () => {
               const nextDone = !item.done
               const { error: updateError } = await supabase!.from('wishes').update({
                 done: nextDone,
@@ -686,16 +1021,79 @@ export default function App() {
               }).eq('id', item.id)
               if (updateError) throw updateError
               await loadCloudData(coupleId, user.id)
-            })}>{item.done && <Check size={15} />}</button>
-            <span className={`grow ${item.done ? 'strike' : ''}`}>{item.text}</span>
-            <button className="ghost" aria-label="刪除" disabled={busy} onClick={() => void run(async () => {
+            })}>{item.done && <Check size={18} />}</button>
+            <div className="grow">
+              <span className={item.done ? 'strike' : ''}>{item.text}</span>
+              <small>
+                {WISH_CATEGORY_LABEL[item.category ?? 'daily']}
+                {item.targetDate ? ` · 目標 ${item.targetDate}` : ''}
+                {item.done && item.completedAt ? ` · ${new Date(item.completedAt).toLocaleDateString('zh-TW')} 完成` : ''}
+              </small>
+            </div>
+            <button className="ghost icon-button" aria-label="刪除" disabled={busy} onClick={() => void run(async () => {
               const { error: deleteError } = await supabase!.from('wishes').delete().eq('id', item.id)
               if (deleteError) throw deleteError
               await loadCloudData(coupleId, user.id)
-            })}><Trash2 size={16} /></button>
+            })}><Trash2 size={17} /></button>
           </div>))}
-          {wishes.length === 0 && !dataLoading && <p className="empty">把想一起完成的事寫下來。</p>}
+          {filteredWishes.length === 0 && !dataLoading && <p className="empty">
+            {wishes.length === 0 ? '把想一起完成的事寫下來。' : '這個分類目前沒有項目。'}
+          </p>}
         </div>
+      </>}
+
+      {tab === 'memories' && <>
+        <div className="section-heading">
+          <h2><Images size={20} /> 照片牆 · 回憶時間軸</h2>
+          <strong>{memories.length} 張</strong>
+        </div>
+        <p className="hint">照片放在私人 Supabase Storage，只有你們兩個能透過限時連結查看。</p>
+        <form className="memory-form" onSubmit={uploadMemory}>
+          <label className="upload-box">
+            {memoryPreview
+              ? <img src={memoryPreview} alt="待上傳照片預覽" />
+              : <><ImagePlus size={30} /><span>選擇一張照片</span><small>JPG、PNG、WebP、HEIC，8MB 以下</small></>}
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+              onChange={event => chooseMemoryFile(event.target.files?.[0] ?? null)} />
+          </label>
+          <div className="stack">
+            <label>標題
+              <input value={memoryTitle} onChange={event => setMemoryTitle(event.target.value)}
+                placeholder="例如：台中夜市、第一次一起看海" maxLength={80} required />
+            </label>
+            <label>日期
+              <input type="date" value={memoryDate} onChange={event => setMemoryDate(event.target.value)} required />
+            </label>
+            <label>一句話回憶
+              <textarea value={memoryNote} onChange={event => setMemoryNote(event.target.value)}
+                placeholder="那天最想記住的是什麼？" rows={3} maxLength={500} />
+            </label>
+            <button className="primary wide" disabled={busy || featuresReady !== true || !memoryFile || !memoryTitle.trim()}>
+              <Send size={16} /> {busy ? '上傳中…' : '放進照片牆'}
+            </button>
+          </div>
+        </form>
+
+        {groupMemoriesByMonth(memories).map(group => <section key={group.month} className="memory-month">
+          <h3>{formatMonthLabel(group.month)}</h3>
+          <div className="memory-grid">{group.items.map(memory => <article key={memory.id} className="memory-card">
+            {memory.imageUrl
+              ? <img src={memory.imageUrl} alt={memory.title} loading="lazy" />
+              : <div className="memory-placeholder"><Images size={28} /><span>照片載入中</span></div>}
+            <div className="memory-copy">
+              <div>
+                <b>{memory.title}</b>
+                <small>{memory.memoryDate} · {memory.createdBy === user.id
+                  ? myProfile?.display_name ?? '我'
+                  : partnerProfile?.display_name ?? '對方'}上傳</small>
+                {memory.note && <p>{memory.note}</p>}
+              </div>
+              {memory.createdBy === user.id && <button className="ghost icon-button" aria-label="刪除照片"
+                disabled={busy} onClick={() => void deleteMemory(memory)}><Trash2 size={17} /></button>}
+            </div>
+          </article>)}</div>
+        </section>)}
+        {memories.length === 0 && !dataLoading && <p className="empty">還沒有回憶照片，先放一張你們最喜歡的吧。</p>}
       </>}
 
       {tab === 'cooling' && <>
@@ -734,6 +1132,6 @@ export default function App() {
       <button className="danger-link" onClick={leaveCouple} disabled={busy}>離開這個情侶空間</button>
     </section>
 
-    <footer><Plane size={14} /> 倒數、每日一問、願望清單即時同步；冷靜室只留在自己的裝置。</footer>
+    <footer><Plane size={14} /> 心情、想你、倒數、每日一問、清單與回憶即時同步；冷靜室只留在自己的裝置。</footer>
   </div>
 }

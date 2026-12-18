@@ -13,7 +13,53 @@ export type Countdown = {
 
 export type DailyAnswer = { me: string; partner: string }
 
-export type Wish = { id: string; text: string; done: boolean }
+export type WishCategory = 'date' | 'food' | 'trip' | 'daily' | 'dream'
+
+export const WISH_CATEGORY_LABEL: Record<WishCategory, string> = {
+  date: '約會',
+  food: '美食',
+  trip: '旅行',
+  daily: '日常',
+  dream: '夢想',
+}
+
+export type Wish = {
+  id: string
+  text: string
+  done: boolean
+  category?: WishCategory
+  targetDate?: string | null
+  completedAt?: string | null
+  createdBy?: string | null
+}
+
+export type MoodKey = 'sunny' | 'happy' | 'calm' | 'miss' | 'tired' | 'sad' | 'angry' | 'busy'
+
+export const MOODS: { key: MoodKey; emoji: string; label: string; hint: string }[] = [
+  { key: 'sunny', emoji: '☀️', label: '晴朗', hint: '今天狀態很好' },
+  { key: 'happy', emoji: '😊', label: '開心', hint: '想分享好心情' },
+  { key: 'calm', emoji: '🌿', label: '平靜', hint: '慢慢過今天' },
+  { key: 'miss', emoji: '🥺', label: '想你', hint: '需要一點陪伴' },
+  { key: 'tired', emoji: '😴', label: '累了', hint: '想被照顧一下' },
+  { key: 'sad', emoji: '🌧️', label: '低落', hint: '先輕輕陪我就好' },
+  { key: 'angry', emoji: '😤', label: '有點氣', hint: '先不要惹我' },
+  { key: 'busy', emoji: '💼', label: '忙碌中', hint: '晚點再好好聊' },
+]
+
+export function moodMeta(key: string | null | undefined) {
+  return MOODS.find(mood => mood.key === key) ?? null
+}
+
+export type MemoryItem = {
+  id: string
+  title: string
+  note: string
+  memoryDate: string
+  storagePath: string
+  createdBy: string | null
+  createdAt: string
+  imageUrl?: string
+}
 
 export type CoolingNote = {
   id: string
@@ -199,4 +245,38 @@ export function formatRemaining(ms: number): string {
 
 export function wishProgress(wishes: Wish[]): { done: number; total: number } {
   return { done: wishes.filter(wish => wish.done).length, total: wishes.length }
+}
+
+export function wishCategoryProgress(wishes: Wish[]) {
+  return (Object.keys(WISH_CATEGORY_LABEL) as WishCategory[]).map(category => {
+    const items = wishes.filter(wish => (wish.category ?? 'daily') === category)
+    return { category, ...wishProgress(items) }
+  }).filter(item => item.total > 0)
+}
+
+export function groupMemoriesByMonth(memories: MemoryItem[]) {
+  const groups = new Map<string, MemoryItem[]>()
+  for (const memory of [...memories].sort((a, b) => b.memoryDate.localeCompare(a.memoryDate))) {
+    const month = memory.memoryDate.slice(0, 7)
+    groups.set(month, [...(groups.get(month) ?? []), memory])
+  }
+  return [...groups.entries()].map(([month, items]) => ({ month, items }))
+}
+
+export function formatMonthLabel(month: string): string {
+  const [year, monthNumber] = month.split('-').map(Number)
+  return `${year} 年 ${monthNumber} 月`
+}
+
+export function relativeTimeLabel(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return '尚未更新'
+  const diff = Math.max(0, now - new Date(iso).getTime())
+  const minutes = Math.floor(diff / 60000)
+  if (minutes < 1) return '剛剛'
+  if (minutes < 60) return `${minutes} 分鐘前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小時前`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `${days} 天前`
+  return new Date(iso).toLocaleDateString('zh-TW')
 }

@@ -5,10 +5,15 @@ import {
   coolingRemainingMs,
   dailyQuestion,
   daysUntil,
+  formatMonthLabel,
   formatRemaining,
+  groupMemoriesByMonth,
+  moodMeta,
   nextAnniversary,
   parseCoupleState,
+  relativeTimeLabel,
   sortedCountdowns,
+  wishCategoryProgress,
   wishProgress,
   type Countdown,
 } from './couple'
@@ -95,5 +100,39 @@ describe('couple state parsing', () => {
   it('counts wish progress', () => {
     expect(wishProgress([{ id: '1', text: 'a', done: true }, { id: '2', text: 'b', done: false }]))
       .toEqual({ done: 1, total: 2 })
+  })
+})
+
+
+describe('couple optimized features', () => {
+  it('resolves mood metadata and relative time', () => {
+    expect(moodMeta('miss')?.label).toBe('想你')
+    expect(moodMeta('unknown')).toBeNull()
+    const now = new Date('2026-12-18T12:00:00+08:00').getTime()
+    expect(relativeTimeLabel('2026-12-18T11:30:00+08:00', now)).toBe('30 分鐘前')
+    expect(relativeTimeLabel(null, now)).toBe('尚未更新')
+  })
+
+  it('groups memories by month newest first', () => {
+    const groups = groupMemoriesByMonth([
+      { id: 'old', title: '舊', note: '', memoryDate: '2026-11-02', storagePath: 'a', createdBy: null, createdAt: '' },
+      { id: 'new', title: '新', note: '', memoryDate: '2026-12-18', storagePath: 'b', createdBy: null, createdAt: '' },
+      { id: 'same', title: '同月', note: '', memoryDate: '2026-12-01', storagePath: 'c', createdBy: null, createdAt: '' },
+    ])
+    expect(groups.map(group => group.month)).toEqual(['2026-12', '2026-11'])
+    expect(groups[0].items.map(item => item.id)).toEqual(['new', 'same'])
+    expect(formatMonthLabel('2026-12')).toBe('2026 年 12 月')
+  })
+
+  it('counts together-list progress by category', () => {
+    expect(wishCategoryProgress([
+      { id: '1', text: '看海', done: true, category: 'date' },
+      { id: '2', text: '夜市', done: false, category: 'food' },
+      { id: '3', text: '散步', done: false },
+    ])).toEqual([
+      { category: 'date', done: 1, total: 1 },
+      { category: 'food', done: 0, total: 1 },
+      { category: 'daily', done: 0, total: 1 },
+    ])
   })
 })
