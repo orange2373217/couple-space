@@ -21,6 +21,7 @@ import {
   type MissYouRow, type MoodStatusRow, type ProfileRow, type WishRow,
 } from './lib/cloud'
 import { isSupabaseConfigured, supabase, supabaseInitError } from './lib/supabase'
+import CoupleCat from './CoupleCat'
 
 type Tab = 'home' | 'countdown' | 'daily' | 'wishes' | 'memories' | 'cooling'
 type AuthMode = 'login' | 'signup'
@@ -77,6 +78,7 @@ export default function App() {
   const [memories, setMemories] = useState<MemoryItem[]>([])
   const [featuresReady, setFeaturesReady] = useState<boolean | null>(null)
   const [heartBurst, setHeartBurst] = useState(0)
+  const [catMissSignal, setCatMissSignal] = useState(0)
   const [coolingNotes, setCoolingNotes] = useState<CoolingNote[]>([])
   const [authMode, setAuthMode] = useState<AuthMode>('login')
   const [passwordRecovery, setPasswordRecovery] = useState(false)
@@ -540,6 +542,8 @@ export default function App() {
         sender_id: user.id,
       })
       if (insertError) throw insertError
+      // 想念送出成功，通知情侶貓跑來蹭蹭。
+      setCatMissSignal(value => value + 1)
       await loadCloudData(coupleId, user.id)
     }, partner ? `已經把想念送給 ${partnerProfile?.display_name ?? '對方'} 了。` : '想念先存好了，對方加入後看得到。')
   }
@@ -844,6 +848,9 @@ export default function App() {
             {heartBurst > 0 && <span key={heartBurst} className="heart-burst" aria-hidden="true">♥</span>}
           </button>
         </section>
+
+        <CoupleCat key={coupleId ?? userId ?? 'local'} storageScope={coupleId ?? userId ?? 'local'}
+          missYouSignal={catMissSignal} dailyAnswered={Boolean(answer.me)} />
 
         <div className="dashboard-grid">
           <button className="dashboard-card" onClick={() => selectTab('countdown')}>
